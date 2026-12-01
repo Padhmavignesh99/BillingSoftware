@@ -62,6 +62,7 @@ import {
   initialRoles,
 } from '../data/mockData';
 import { api } from '../services/apiClient';
+import { offlineDb } from '../services/offlineDb';
 import {
   mapApiProduct,
   mapApiCustomer,
@@ -137,6 +138,11 @@ interface AppState {
   // Backend Live Status
   backendStatus: 'connected' | 'offline' | 'checking';
   backendUrl: string;
+  pendingSyncCount: number;
+  activeRegisterSession: any | null;
+  activeBranchId: string | null;
+  currencies: { id: number; code: string; name: string; symbol: string; exchangeRate: number; isBase: boolean }[];
+  activeCurrency: { code: string; symbol: string; exchangeRate: number };
 
   // Current Active Tenant Data (Exposed directly for backward compatibility and simplicity)
   businessProfile: BusinessProfile;
@@ -198,6 +204,12 @@ interface AppState {
   setBackendStatus: (status: 'connected' | 'offline' | 'checking') => void;
   checkBackendHealth: () => Promise<boolean>;
   syncWithBackend: () => Promise<void>;
+  syncOfflineQueue: () => Promise<{ synced: number; failed: number }>;
+  refreshPendingSyncCount: () => Promise<void>;
+  refreshActiveRegister: () => Promise<void>;
+  setActiveRegisterSession: (session: any | null) => void;
+  setActiveBranchId: (branchId: string | null) => void;
+  setActiveCurrency: (currency: { code: string; symbol: string; exchangeRate: number }) => void;
 
   // Standard Workspace Actions (scoped to active tenant)
   setBusinessProfile: (profile: Partial<BusinessProfile>) => void;
@@ -206,7 +218,7 @@ interface AppState {
   setPosExtraDiscount: (amount: number) => void;
 
   // Cart Actions
-  addToCart: (product: Product, qty?: number) => void;
+  addToCart: (product: Product, qty?: number, customPrice?: number) => void;
   removeFromCart: (productId: string) => void;
   updateCartQuantity: (productId: string, quantity: number) => void;
   updateCartDiscount: (productId: string, discountPercentage: number) => void;
@@ -484,6 +496,11 @@ export const useStore = create<AppState>((set, get) => {
 
     backendStatus: 'checking',
     backendUrl: api.getBaseUrl() || window.location.origin,
+    pendingSyncCount: 0,
+    activeRegisterSession: null,
+    activeBranchId: null,
+    currencies: [{ id: 1, code: 'INR', name: 'Indian Rupee', symbol: '₹', exchangeRate: 1, isBase: true }],
+    activeCurrency: { code: 'INR', symbol: '₹', exchangeRate: 1 },
 
     // Active Tenant state
     businessProfile: { ...defaultTenantDb.businessProfile, name: 'your business', storeName: 'your business' },
@@ -956,32 +973,34 @@ export const useStore = create<AppState>((set, get) => {
 
     setPosExtraDiscount: (amount) => set({ posExtraDiscount: amount }),
 
-    addToCart: (product, qty = 1) => {
+    addToCart: (product, qty = 1, customPrice) => {
       set((state) => {
         const existingIndex = state.cart.findIndex((item) => item.product.id === product.id);
         if (existingIndex > -1) {
           const updatedCart = [...state.cart];
           const existingItem = updatedCart[existingIndex];
-          const newQty = existingItem.quantity + qty;
-          const linePrice = existingItem.customPrice ?? product.sellingPrice;
+          const newQty = Number((existingItem.quantity + qty).toFixed(3));
+          const linePrice = customPrice ?? existingItem.customPrice ?? product.sellingPrice;
           const lineTotal = linePrice * newQty * (1 - existingItem.discountPercentage / 100);
           const taxAmount = (lineTotal * product.taxRate) / (100 + product.taxRate);
 
           updatedCart[existingIndex] = {
             ...existingItem,
+            customPrice: customPrice ?? existingItem.customPrice,
             quantity: newQty,
             lineTotal,
             taxAmount,
           };
           return { cart: updatedCart };
         } else {
-          const linePrice = product.sellingPrice;
+          const linePrice = customPrice ?? product.sellingPrice;
           const lineTotal = linePrice * qty;
           const taxAmount = (lineTotal * product.taxRate) / (100 + product.taxRate);
           const newItem: CartItem = {
             product,
-            quantity: qty,
+            quantity: Number(qty.toFixed(3)),
             discountPercentage: 0,
+            customPrice,
             lineTotal,
             taxAmount,
           };
@@ -1047,13 +1066,13 @@ export const useStore = create<AppState>((set, get) => {
       })),
 
     holdCurrentBill: (note) => {
-      const { cart, selectedCustomer, posExtraDiscount, heldBills, customers } = get();
+      const { cart, selectedCustomer, posExtraDiscount, heldBills, customers, activeBranchId, currentRegisterId } = get();
       if (cart.length === 0) return null;
 
-      const subtotal = cart.reduce((sum, item) => sum + item.product.sellingPrice * item.quantity, 0);
+      const subtotal = cart.reduce((sum, item) => sum + (item.customPrice ?? item.product.sellingPrice) * item.quantity, 0);
       const taxTotal = cart.reduce((sum, item) => sum + item.taxAmount, 0);
       const itemDiscount = cart.reduce(
-        (sum, item) => sum + item.product.sellingPrice * item.quantity * (item.discountPercentage / 100),
+        (sum, item) => sum + (item.customPrice ?? item.product.sellingPrice) * item.quantity * (item.discountPercentage / 100),
         0
       );
       const grandTotal = Math.max(0, subtotal - itemDiscount - posExtraDiscount);
@@ -1071,12 +1090,42 @@ export const useStore = create<AppState>((set, get) => {
         note,
       };
 
+      const nextHeld = [newHeldBill, ...heldBills];
       set({
-        heldBills: [newHeldBill, ...heldBills],
+        heldBills: nextHeld,
         cart: [],
         selectedCustomer: customers[0] || initialCustomers[0],
         posExtraDiscount: 0,
       });
+
+      void offlineDb.saveHeldBills(nextHeld);
+      if (api.getToken()) {
+        void api.heldBills
+          .create({
+            billNumber: newHeldBill.billNumber,
+            customerId: /^\d+$/.test(selectedCustomer.id) ? Number(selectedCustomer.id) : null,
+            customerName: selectedCustomer.name,
+            customerPhone: selectedCustomer.phone,
+            itemsJson: JSON.stringify(cart),
+            subtotal,
+            discountAmount: itemDiscount + posExtraDiscount,
+            taxAmount: taxTotal,
+            grandTotal,
+            note,
+            branchId: activeBranchId && /^\d+$/.test(activeBranchId) ? Number(activeBranchId) : null,
+            registerId: currentRegisterId,
+          })
+          .then((created) => {
+            if (created?.id) {
+              set((s) => ({
+                heldBills: s.heldBills.map((b) =>
+                  b.id === newHeldBill.id ? { ...b, id: String(created.id), billNumber: created.billNumber || b.billNumber } : b
+                ),
+              }));
+            }
+          })
+          .catch(() => {});
+      }
 
       return newHeldBill;
     },
@@ -1086,74 +1135,234 @@ export const useStore = create<AppState>((set, get) => {
       const held = heldBills.find((b) => b.id === heldBillId);
       if (!held) return;
 
+      const remaining = heldBills.filter((b) => b.id !== heldBillId);
       set({
         cart: held.items,
         selectedCustomer: held.customer,
-        heldBills: heldBills.filter((b) => b.id !== heldBillId),
+        heldBills: remaining,
       });
+      void offlineDb.saveHeldBills(remaining);
+      if (/^\d+$/.test(heldBillId) && api.getToken()) {
+        void api.heldBills.delete(Number(heldBillId)).catch(() => {});
+      }
     },
 
     deleteHeldBill: (heldBillId) =>
-      set((state) => ({
-        heldBills: state.heldBills.filter((b) => b.id !== heldBillId),
-      })),
+      set((state) => {
+        const remaining = state.heldBills.filter((b) => b.id !== heldBillId);
+        void offlineDb.saveHeldBills(remaining);
+        if (/^\d+$/.test(heldBillId) && api.getToken()) {
+          void api.heldBills.delete(Number(heldBillId)).catch(() => {});
+        }
+        return { heldBills: remaining };
+      }),
 
-    completeSale: async ({ paymentMethod, amountReceived, notes }) => {
+    completeSale: async ({ paymentMethod, splitDetails, amountReceived, notes }) => {
       const state = get();
       if (!state.cart.length) throw new Error('Cart is empty.');
-      if (state.cart.some((item) => !/^\d+$/.test(item.product.id))) {
-        throw new Error('Refresh products before billing.');
-      }
       const customerId = /^\d+$/.test(state.selectedCustomer.id) ? Number(state.selectedCustomer.id) : null;
       if (paymentMethod === 'credit' && !customerId) {
         throw new Error('Select a saved customer for a credit sale.');
       }
-      if (paymentMethod === 'split') {
-        throw new Error('Split payments are not supported by the invoice API yet.');
-      }
-      const created = await api.invoices.create({
+
+      const clientTxId = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const mappedPaymentMethod = ({ cash: 1, card: 2, upi: 3, credit: 6, split: 1 } as Record<string, number>)[paymentMethod] ?? 1;
+      const invoicePayload = {
         customerId,
-        paymentMethod: ({ cash: 1, card: 2, upi: 3, credit: 6 } as Record<string, number>)[paymentMethod],
+        paymentMethod: mappedPaymentMethod,
         salesPersonId: /^\d+$/.test(state.currentUser.id) ? Number(state.currentUser.id) : null,
+        branchId: state.activeBranchId && /^\d+$/.test(state.activeBranchId) ? Number(state.activeBranchId) : null,
         discountAmount: state.posExtraDiscount,
-        notes,
-        items: state.cart.map((item) => ({
-          productId: Number(item.product.id),
-          quantity: item.quantity,
-          unitPrice: item.customPrice ?? item.product.sellingPrice,
-          discountType: 1,
-          discountValue: item.discountPercentage,
-        })),
-      } as any);
-      const invoice: Invoice = {
-        ...mapApiInvoice(created),
-        customerId: customerId ? String(customerId) : '',
-        customerName: state.selectedCustomer.name,
-        customerPhone: state.selectedCustomer.phone,
-        paymentMethod,
-        amountReceived: paymentMethod === 'credit' ? 0 : amountReceived,
+        clientTransactionId: clientTxId,
+        currencyCode: state.activeCurrency.code,
+        exchangeRate: state.activeCurrency.exchangeRate,
+        cashRegisterId: state.activeRegisterSession?.id ?? null,
+        notes: splitDetails
+          ? `${notes ? notes + ' | ' : ''}Split: Cash=${splitDetails.cash}, UPI=${splitDetails.upi}, Card=${splitDetails.card}`
+          : notes,
+        items: state.cart
+          .filter((item) => /^\d+$/.test(item.product.id))
+          .map((item) => ({
+            productId: Number(item.product.id),
+            quantity: item.quantity,
+            unitPrice: item.customPrice ?? item.product.sellingPrice,
+            discountType: 1,
+            discountValue: item.discountPercentage,
+          })),
       };
-      set((current) => ({
-        invoices: [invoice, ...current.invoices],
-        products: current.products.map((product) => {
-          const item = state.cart.find((entry) => entry.product.id === product.id);
-          return item ? { ...product, stock: product.stock - item.quantity } : product;
-        }),
-        cart: [],
-        posExtraDiscount: 0,
-      }));
-      // Refresh derived balances and server-calculated totals after a successful save.
-      void get().syncWithBackend().catch(() => {});
-      return invoice;
+
+      const buildLocalInvoice = (isOfflineQueued: boolean): Invoice => {
+        const subtotal = state.cart.reduce((s, it) => s + (it.customPrice ?? it.product.sellingPrice) * it.quantity, 0);
+        const itemDisc = state.cart.reduce(
+          (s, it) => s + (it.customPrice ?? it.product.sellingPrice) * it.quantity * (it.discountPercentage / 100),
+          0
+        );
+        const taxTotal = state.cart.reduce((s, it) => s + it.taxAmount, 0);
+        const grandTotal = Math.max(0, Math.round(subtotal - itemDisc - state.posExtraDiscount));
+        return {
+          id: isOfflineQueued ? clientTxId : `inv-${Date.now()}`,
+          invoiceNumber: isOfflineQueued
+            ? `OFFLINE-${String(Date.now()).slice(-6)}`
+            : `${state.businessProfile.invoiceSettings.prefix}-${String(Date.now()).slice(-5)}`,
+          customerId: state.selectedCustomer.id,
+          customerName: state.selectedCustomer.name,
+          customerPhone: state.selectedCustomer.phone,
+          items: state.cart.map((it) => ({
+            productId: it.product.id,
+            productName: it.product.name,
+            sku: it.product.sku,
+            unit: it.product.unit,
+            quantity: it.quantity,
+            price: it.customPrice ?? it.product.sellingPrice,
+            mrp: it.product.mrp,
+            discount: it.discountPercentage,
+            taxRate: it.product.taxRate,
+            taxAmount: it.taxAmount,
+            total: it.lineTotal,
+          })),
+          subtotal,
+          itemDiscountTotal: itemDisc,
+          extraDiscount: state.posExtraDiscount,
+          cgst: taxTotal / 2,
+          sgst: taxTotal / 2,
+          igst: 0,
+          taxTotal,
+          roundOff: 0,
+          grandTotal,
+          amountReceived: paymentMethod === 'credit' ? 0 : amountReceived,
+          changeReturned: Math.max(0, amountReceived - grandTotal),
+          paymentMethod,
+          splitDetails,
+          paymentStatus: paymentMethod === 'credit' ? 'pending' : 'paid',
+          registerId: state.currentRegisterId,
+          cashierName: state.currentUser?.name || 'Cashier',
+          createdAt: new Date().toISOString(),
+          notes: isOfflineQueued ? `[OFFLINE QUEUED] ${notes || ''}` : notes,
+        };
+      };
+
+      const isOffline =
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        state.backendStatus === 'offline' ||
+        !api.getToken();
+
+      if (isOffline) {
+        const offlineInv = buildLocalInvoice(true);
+        await offlineDb.queueOfflineTransaction({
+          clientTransactionId: clientTxId,
+          createdOfflineAt: new Date().toISOString(),
+          customerName: state.selectedCustomer.name,
+          totalAmount: offlineInv.grandTotal,
+          paymentMethodName: paymentMethod,
+          invoicePayload,
+          status: 'pending',
+        });
+        const pending = await offlineDb.getPendingTransactions();
+        set((current) => ({
+          invoices: [offlineInv, ...current.invoices],
+          products: current.products.map((product) => {
+            const item = state.cart.find((entry) => entry.product.id === product.id);
+            return item ? { ...product, stock: Math.max(0, product.stock - item.quantity) } : product;
+          }),
+          cart: [],
+          posExtraDiscount: 0,
+          pendingSyncCount: pending.length,
+        }));
+        return offlineInv;
+      }
+
+      if (state.cart.some((item) => !/^\d+$/.test(item.product.id))) {
+        throw new Error('Refresh products before billing.');
+      }
+
+      try {
+        const created = await api.invoices.create(invoicePayload as any);
+        const invoice: Invoice = {
+          ...mapApiInvoice(created),
+          customerId: customerId ? String(customerId) : '',
+          customerName: state.selectedCustomer.name,
+          customerPhone: state.selectedCustomer.phone,
+          paymentMethod,
+          splitDetails,
+          amountReceived: paymentMethod === 'credit' ? 0 : amountReceived,
+        };
+        set((current) => ({
+          invoices: [invoice, ...current.invoices],
+          products: current.products.map((product) => {
+            const item = state.cart.find((entry) => entry.product.id === product.id);
+            return item ? { ...product, stock: product.stock - item.quantity } : product;
+          }),
+          cart: [],
+          posExtraDiscount: 0,
+        }));
+        void get().syncWithBackend().catch(() => {});
+        return invoice;
+      } catch (err: any) {
+        // Network failure fallback → queue offline in IndexedDB
+        const msg = String(err?.message || '').toLowerCase();
+        if (msg.includes('fetch') || msg.includes('network') || msg.includes('failed')) {
+          const offlineInv = buildLocalInvoice(true);
+          await offlineDb.queueOfflineTransaction({
+            clientTransactionId: clientTxId,
+            createdOfflineAt: new Date().toISOString(),
+            customerName: state.selectedCustomer.name,
+            totalAmount: offlineInv.grandTotal,
+            paymentMethodName: paymentMethod,
+            invoicePayload,
+            status: 'pending',
+          });
+          const pending = await offlineDb.getPendingTransactions();
+          set((current) => ({
+            backendStatus: 'offline',
+            invoices: [offlineInv, ...current.invoices],
+            cart: [],
+            posExtraDiscount: 0,
+            pendingSyncCount: pending.length,
+          }));
+          return offlineInv;
+        }
+        throw err;
+      }
     },
     // ==================== BACKEND HEALTH & SYNC ====================
     setBackendStatus: (status) => set({ backendStatus: status }),
+
+    setActiveRegisterSession: (session) => set({ activeRegisterSession: session }),
+
+    setActiveBranchId: (branchId) => set({ activeBranchId: branchId }),
+
+    setActiveCurrency: (currency) => set({ activeCurrency: currency }),
+
+    refreshPendingSyncCount: async () => {
+      const pending = await offlineDb.getPendingTransactions();
+      set({ pendingSyncCount: pending.length });
+    },
+
+    syncOfflineQueue: async () => {
+      const result = await offlineDb.syncPendingTransactions();
+      const pending = await offlineDb.getPendingTransactions();
+      set({ pendingSyncCount: pending.length });
+      return result;
+    },
+
+    refreshActiveRegister: async () => {
+      if (!api.getToken()) return;
+      try {
+        const reg = await api.cashRegisters.current();
+        set({ activeRegisterSession: reg || null });
+      } catch {
+        // ignore if offline
+      }
+    },
 
     checkBackendHealth: async () => {
       set({ backendStatus: 'checking' });
       try {
         const isOnline = await api.checkHealth();
         set({ backendStatus: isOnline ? 'connected' : 'offline' });
+        if (isOnline && api.getToken()) {
+          void get().syncOfflineQueue().catch(() => {});
+        }
         return isOnline;
       } catch {
         set({ backendStatus: 'offline' });
@@ -1382,9 +1591,74 @@ export const useStore = create<AppState>((set, get) => {
           });
         }
         if (updates.customers) updates.selectedCustomer = updates.customers[0] || initialCustomers[0];
+
+        // Cache catalog in IndexedDB for Offline POS Mode & load Zoho POS state
+        void offlineDb.cacheCatalog(updates.products || get().products, updates.customers || get().customers);
+        const [heldRes, regRes, curRes, syncRes] = await Promise.allSettled([
+          api.heldBills.list(),
+          api.cashRegisters.current(),
+          api.currencies.list(),
+          offlineDb.syncPendingTransactions(),
+        ]);
+
+        if (heldRes.status === 'fulfilled' && Array.isArray(heldRes.value)) {
+          const allCustomers = updates.customers || get().customers;
+          updates.heldBills = heldRes.value.map((h: any) => {
+            let parsedItems: CartItem[] = [];
+            try { parsedItems = JSON.parse(h.itemsJson || '[]'); } catch { parsedItems = []; }
+            const cust = allCustomers.find((c) => c.id === String(h.customerId)) || {
+              id: String(h.customerId || 'walkin'),
+              name: h.customerName || 'Walk-in Customer',
+              phone: h.customerPhone || 'N/A',
+              type: 'walkin' as const,
+              totalPurchases: 0,
+              outstandingBalance: 0,
+              loyaltyPoints: 0,
+              createdAt: '',
+            };
+            return {
+              id: String(h.id),
+              billNumber: h.billNumber,
+              customer: cust,
+              items: parsedItems,
+              subtotal: Number(h.subtotal || 0),
+              discount: Number(h.discountAmount || 0),
+              taxTotal: Number(h.taxAmount || 0),
+              grandTotal: Number(h.grandTotal || 0),
+              heldAt: h.heldAt ? new Date(h.heldAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+              note: h.note,
+            };
+          });
+        }
+        if (regRes.status === 'fulfilled') {
+          updates.activeRegisterSession = regRes.value || null;
+        }
+        if (curRes.status === 'fulfilled' && Array.isArray(curRes.value) && curRes.value.length > 0) {
+          updates.currencies = curRes.value;
+          const base = curRes.value.find((c: any) => c.isBase) || curRes.value[0];
+          if (base) updates.activeCurrency = { code: base.code, symbol: base.symbol, exchangeRate: base.exchangeRate };
+        }
+        if (syncRes.status === 'fulfilled') {
+          const remaining = await offlineDb.getPendingTransactions();
+          updates.pendingSyncCount = remaining.length;
+        }
+
         set(updates);
       } catch (error) {
-        set({ backendStatus: 'offline' });
+        // Offline fallback: hydrate catalog from IndexedDB
+        const [cachedProds, cachedCusts, cachedHeld, pending] = await Promise.all([
+          offlineDb.getCachedProducts(),
+          offlineDb.getCachedCustomers(),
+          offlineDb.getHeldBills(),
+          offlineDb.getPendingTransactions(),
+        ]);
+        set({
+          backendStatus: 'offline',
+          ...(cachedProds.length > 0 ? { products: cachedProds } : {}),
+          ...(cachedCusts.length > 0 ? { customers: cachedCusts, selectedCustomer: cachedCusts[0] } : {}),
+          ...(cachedHeld.length > 0 ? { heldBills: cachedHeld } : {}),
+          pendingSyncCount: pending.length,
+        });
         throw error;
       }
     },

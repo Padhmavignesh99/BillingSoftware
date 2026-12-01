@@ -6,6 +6,7 @@ import '../presentation/screens/auth/onboarding_screen.dart';
 import '../presentation/screens/auth/register_screen.dart';
 import '../presentation/screens/auth/splash_screen.dart';
 import '../presentation/screens/billing/billing_screen.dart';
+import '../presentation/screens/billing/held_bills_screen.dart';
 import '../presentation/screens/credit/credit_bills_screen.dart';
 import '../presentation/screens/customers/customer_ledger_screen.dart';
 import '../presentation/screens/customers/customers_screen.dart';
@@ -16,8 +17,10 @@ import '../presentation/screens/invoices/invoice_detail_screen.dart';
 import '../presentation/screens/invoices/invoices_screen.dart';
 import '../presentation/screens/notifications/notifications_screen.dart';
 import '../presentation/screens/products/add_product_screen.dart';
+import '../presentation/screens/products/bundle_screen.dart';
 import '../presentation/screens/products/products_screen.dart';
 import '../presentation/screens/purchases/purchases_screen.dart';
+import '../presentation/screens/register/register_session_screen.dart';
 import '../presentation/screens/reports/gst_reports_screen.dart';
 import '../presentation/screens/reports/profit_loss_screen.dart';
 import '../presentation/screens/reports/reports_screen.dart';
@@ -26,6 +29,7 @@ import '../presentation/screens/returns/sales_returns_screen.dart';
 import '../presentation/screens/settings/settings_screen.dart';
 import '../presentation/screens/staff/staff_screen.dart';
 import '../presentation/screens/suppliers/suppliers_screen.dart';
+import '../presentation/screens/transfers/stock_transfer_screen.dart';
 import '../presentation/widgets/navigation/scaffold_with_nav.dart';
 
 class AppRouter {
@@ -110,6 +114,30 @@ class AppRouter {
               path: '/billing',
               pageBuilder: (context, state) => const NoTransitionPage(
                 child: BillingScreen(),
+              ),
+            ),
+            GoRoute(
+              path: '/held-bills',
+              pageBuilder: (context, state) => const NoTransitionPage(
+                child: HeldBillsScreen(),
+              ),
+            ),
+            GoRoute(
+              path: '/register',
+              pageBuilder: (context, state) => const NoTransitionPage(
+                child: RegisterSessionScreen(),
+              ),
+            ),
+            GoRoute(
+              path: '/bundles',
+              pageBuilder: (context, state) => const NoTransitionPage(
+                child: BundleScreen(),
+              ),
+            ),
+            GoRoute(
+              path: '/transfers',
+              pageBuilder: (context, state) => const NoTransitionPage(
+                child: StockTransferScreen(),
               ),
             ),
             GoRoute(

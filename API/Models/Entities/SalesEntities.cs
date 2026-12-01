@@ -1,4 +1,4 @@
-﻿using MasterBilling.API.Models.Enums;
+using MasterBilling.API.Models.Enums;
 
 namespace MasterBilling.API.Models.Entities
 {
@@ -25,6 +25,11 @@ namespace MasterBilling.API.Models.Entities
         public int? SalesPersonId { get; set; }
         public User? SalesPerson { get; set; }
         public string? PdfUrl { get; set; }
+        /// <summary>Client-generated UUID for offline POS idempotency/deduplication.</summary>
+        public string? ClientTransactionId { get; set; }
+        public string? CurrencyCode { get; set; }
+        public decimal? ExchangeRate { get; set; }
+        public int? CashRegisterId { get; set; }
         public ICollection<InvoiceItem> Items { get; set; } = new List<InvoiceItem>();
         public ICollection<Payment> Payments { get; set; } = new List<Payment>();
     }

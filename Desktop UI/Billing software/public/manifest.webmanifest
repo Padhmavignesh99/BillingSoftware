@@ -1,0 +1,16 @@
+{
+  "name": "Master Billing POS",
+  "short_name": "MasterPOS",
+  "description": "Cloud & Offline-ready Zoho POS style retail billing software",
+  "start_url": "/billing",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -221,6 +221,16 @@ builder.Services.AddScoped<IReorderService,             ReorderService>();
 builder.Services.AddScoped<ProductVariantService>();
 builder.Services.AddScoped<TallyExportService>();
 
+// ─── Zoho POS Feature Services ────────────────────────────────────────────────
+builder.Services.AddScoped<IHeldBillService,            HeldBillService>();
+builder.Services.AddScoped<ICashRegisterSessionService, CashRegisterSessionService>();
+builder.Services.AddScoped<IOfflineSyncService,         OfflineSyncService>();
+builder.Services.AddScoped<IProductBundleService,       ProductBundleService>();
+builder.Services.AddScoped<IProductBatchService,        ProductBatchService>();
+builder.Services.AddScoped<IOutletAnalyticsService,     OutletAnalyticsService>();
+builder.Services.AddScoped<IOnlineOrderService,         OnlineOrderService>();
+builder.Services.AddScoped<ICurrencyService,            CurrencyService>();
+
 // ─── Swagger / OpenAPI ────────────────────────────────────────────────────────
 builder.Services.AddSwaggerGen(options =>
 {
@@ -275,6 +285,16 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 app.UseMiddleware<ExceptionMiddleware>();
+
+// Apply any pending EF Core migrations on startup (e.g. newly added Zoho POS columns/tables)
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    if (db.Database.IsRelational())
+    {
+        db.Database.Migrate();
+    }
+}
 
 // ─── Swagger UI — available in all environments ────────────────────────────────
 app.UseSwagger();

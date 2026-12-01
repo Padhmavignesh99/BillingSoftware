@@ -466,6 +466,12 @@ class ApiService {
 
     getBranches: () => this.request<Branch[]>('/api/branch'),
 
+    createBranch: (data: { name: string; code?: string; city?: string; state?: string; phone?: string; address?: string; isMainBranch?: boolean }) =>
+      this.request<Branch>('/api/branch', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+
     getSettings: () => this.request<any>('/api/business-settings'),
 
     updateSettings: (settings: any) =>
@@ -822,6 +828,134 @@ class ApiService {
 
   public paymentProviders = {
     list: () => this.request<any>('/api/payment-providers'),
+  };
+
+  // ─── Convenience HTTP wrappers (used by Wave 3 & feature pages) ───────────
+  public async get<T = any>(endpoint: string, config?: { responseType?: 'blob' | 'json' }): Promise<{ data: any }> {
+    const normalized = endpoint.startsWith('/api') ? endpoint : `/api${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
+    if (config?.responseType === 'blob') {
+      const blob = await this.getBlob(normalized);
+      return { data: blob };
+    }
+    const result = await this.request<T>(normalized, { method: 'GET' });
+    return { data: { data: result } };
+  }
+
+  public async post<T = any>(endpoint: string, body?: any): Promise<{ data: any }> {
+    const normalized = endpoint.startsWith('/api') ? endpoint : `/api${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
+    const result = await this.request<T>(normalized, {
+      method: 'POST',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { data: { data: result } };
+  }
+
+  public async put<T = any>(endpoint: string, body?: any): Promise<{ data: any }> {
+    const normalized = endpoint.startsWith('/api') ? endpoint : `/api${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
+    const result = await this.request<T>(normalized, {
+      method: 'PUT',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { data: { data: result } };
+  }
+
+  public async del<T = any>(endpoint: string): Promise<{ data: any }> {
+    const normalized = endpoint.startsWith('/api') ? endpoint : `/api${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
+    const result = await this.request<T>(normalized, { method: 'DELETE' });
+    return { data: { data: result } };
+  }
+
+  // ================= 20. ZOHO POS FEATURE APIS =================
+  public heldBills = {
+    list: () => this.request<any[]>('/api/held-bills'),
+    create: (data: any) => this.request<any>('/api/held-bills', { method: 'POST', body: JSON.stringify(data) }),
+    delete: (id: number) => this.request<boolean>(`/api/held-bills/${id}`, { method: 'DELETE' }),
+  };
+
+  public cashRegisters = {
+    current: () => this.request<any | null>('/api/cash-registers/current'),
+    history: () => this.request<any[]>('/api/cash-registers/history'),
+    open: (data: { registerName: string; openingBalance: number; branchId?: number }) =>
+      this.request<any>('/api/cash-registers/open', { method: 'POST', body: JSON.stringify(data) }),
+    close: (data: { registerId: number; closingBalance: number; notes?: string }) =>
+      this.request<any>('/api/cash-registers/close', { method: 'POST', body: JSON.stringify(data) }),
+    recordMovement: (data: { registerId: number; movementType: string; amount: number; reason: string }) =>
+      this.request<any>('/api/cash-registers/cash-movement', { method: 'POST', body: JSON.stringify(data) }),
+    zReport: (id: number) => this.request<any>(`/api/cash-registers/${id}/z-report`),
+  };
+
+  public offlineSync = {
+    syncBatch: (transactions: any[]) =>
+      this.request<any[]>('/api/pos/sync-offline', { method: 'POST', body: JSON.stringify({ transactions }) }),
+  };
+
+  public productBundles = {
+    list: () => this.request<any[]>('/api/product-bundles'),
+    create: (data: any) => this.request<any>('/api/product-bundles', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: any) => this.request<any>(`/api/product-bundles/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: number) => this.request<boolean>(`/api/product-bundles/${id}`, { method: 'DELETE' }),
+  };
+
+  public productBatches = {
+    list: (productId?: number, includeEmpty = false) => {
+      const q = new URLSearchParams();
+      if (productId) q.set('productId', String(productId));
+      if (includeEmpty) q.set('includeEmpty', 'true');
+      return this.request<any[]>(`/api/product-batches${q.toString() ? '?' + q : ''}`);
+    },
+    getFefo: (productId: number) => this.request<any | null>(`/api/product-batches/fefo/${productId}`),
+    expiring: (days = 30) => this.request<any[]>(`/api/product-batches/expiring?days=${days}`),
+    lookupSerial: (serial: string) => this.request<any>(`/api/product-batches/serial/${encodeURIComponent(serial)}`),
+    create: (data: any) => this.request<any>('/api/product-batches', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: any) => this.request<any>(`/api/product-batches/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: number) => this.request<boolean>(`/api/product-batches/${id}`, { method: 'DELETE' }),
+  };
+
+  public stockTransfers = {
+    list: () => this.request<any[]>('/api/stock-transfers'),
+    create: (data: any) => this.request<any>('/api/stock-transfers', { method: 'POST', body: JSON.stringify(data) }),
+    updateStatus: (id: number, status: string) =>
+      this.request<any>(`/api/stock-transfers/${id}/status`, { method: 'PUT', body: JSON.stringify(status) }),
+  };
+
+  public outlets = {
+    analytics: () => this.request<any>('/api/outlets/analytics'),
+  };
+
+  public ecommerce = {
+    listOrders: (status?: string) =>
+      this.request<any[]>(`/api/ecommerce/orders${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+    createOrder: (data: any) =>
+      this.request<any>('/api/ecommerce/orders', { method: 'POST', body: JSON.stringify(data) }),
+    fulfillOrder: (id: number) =>
+      this.request<any>(`/api/ecommerce/orders/${id}/fulfill`, { method: 'POST' }),
+    cancelOrder: (id: number) =>
+      this.request<any>(`/api/ecommerce/orders/${id}/cancel`, { method: 'POST' }),
+  };
+
+  public currencies = {
+    list: () => this.request<any[]>('/api/currencies'),
+    save: (data: any) => this.request<any>('/api/currencies', { method: 'POST', body: JSON.stringify(data) }),
+    setBase: (id: number) => this.request<any>(`/api/currencies/${id}/set-base`, { method: 'POST' }),
+    delete: (id: number) => this.request<boolean>(`/api/currencies/${id}`, { method: 'DELETE' }),
+  };
+
+  public devices = {
+    list: () => this.request<any[]>('/api/devices'),
+    create: (data: any) => this.request<any>('/api/devices', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: any) => this.request<any>(`/api/devices/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: number) => this.request<boolean>(`/api/devices/${id}`, { method: 'DELETE' }),
+    getSettings: () => this.request<any>('/api/device-settings'),
+    updateSettings: (data: any) => this.request<any>('/api/device-settings', { method: 'PATCH', body: JSON.stringify(data) }),
+    resetSettings: () => this.request<any>('/api/device-settings/reset', { method: 'POST' }),
+    scanBarcode: (data: { barcodeValue: string; module: number; branchId?: number }) =>
+      this.request<any>('/api/barcode/scan', { method: 'POST', body: JSON.stringify(data) }),
+    lookupBarcode: (code: string) => this.request<any>(`/api/barcode/lookup/${encodeURIComponent(code)}`),
+    captureWeight: (data: { weight: number; unit: number; captureMode: number; module: number; productId?: number; ratePerUnit?: number }) =>
+      this.request<any>('/api/weighing-scale/capture', { method: 'POST', body: JSON.stringify(data) }),
+    openCashDrawer: (data?: { reason?: string; invoiceId?: number }) =>
+      this.request<boolean>('/api/cash-drawer/open', { method: 'POST', body: JSON.stringify(data ?? { reason: 'POS Cash Sale' }) }),
+    drawerStatus: () => this.request<string>('/api/cash-drawer/status'),
   };
 
   // ─── Utility: download a file as Blob ──────────────────────────────────────

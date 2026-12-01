@@ -73,10 +73,10 @@ const defaultPermsForRole = (role: UserRole): UserPermissions => {
 };
 
 // ─── Role badge variant map ───────────────────────────────────────────────────
-const roleBadgeVariant = (role: UserRole): 'indigo' | 'purple' | 'neutral' | 'emerald' | 'rose' | 'amber' => {
+const roleBadgeVariant = (role: UserRole): 'indigo' | 'purple' | 'neutral' | 'success' | 'danger' | 'amber' => {
   if (role === 'admin') return 'indigo';
   if (role === 'manager') return 'purple';
-  if (role === 'sales') return 'emerald';
+  if (role === 'sales') return 'success';
   return 'neutral';
 };
 

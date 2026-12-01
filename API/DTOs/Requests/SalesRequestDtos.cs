@@ -15,6 +15,10 @@ namespace MasterBilling.API.DTOs.Requests
         public string? TermsAndConditions { get; set; }
         public int? BranchId { get; set; }
         public int? SalesPersonId { get; set; }
+        public string? ClientTransactionId { get; set; }
+        public string? CurrencyCode { get; set; }
+        public decimal? ExchangeRate { get; set; }
+        public int? CashRegisterId { get; set; }
         public List<CreateInvoiceItemRequest> Items { get; set; } = new();
     }
 

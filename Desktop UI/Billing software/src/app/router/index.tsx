@@ -50,6 +50,16 @@ import ProductVariantsPage from '../../pages/products/ProductVariantsPage';
 import RolesPermissionsPage from '../../pages/staff/RolesPermissionsPage';
 import DataBackupPage from '../../pages/settings/DataBackupPage';
 
+// ── Zoho POS Feature Pages ────────────────────────────────────────────────────
+import { RegisterSessionPage } from '../../pages/register/RegisterSessionPage';
+import { BundlesPage } from '../../pages/products/BundlesPage';
+import { BatchTrackingPage } from '../../pages/products/BatchTrackingPage';
+import { StockTransferPage } from '../../pages/transfers/StockTransferPage';
+import { OutletsPage } from '../../pages/outlets/OutletsPage';
+import { DevicesSettingsPage } from '../../pages/settings/DevicesSettingsPage';
+import { OnlineOrdersPage } from '../../pages/ecommerce/OnlineOrdersPage';
+import { PoleDisplayPage } from '../../pages/billing/PoleDisplayPage';
+
 export const router = createBrowserRouter([
   {
     path: '/',
@@ -74,9 +84,15 @@ export const router = createBrowserRouter([
       { path: '/products', element: <ProductsPage /> },
       { path: '/products/new', element: <AddProductPage /> },
       { path: '/products/variants', element: <ProductVariantsPage /> },
+      { path: '/products/bundles', element: <BundlesPage /> },
+      { path: '/products/batches', element: <BatchTrackingPage /> },
       { path: '/inventory', element: <InventoryPage /> },
       { path: '/stock-take', element: <StockTakePage /> },
       { path: '/reorder', element: <ReorderPage /> },
+      { path: '/transfers', element: <StockTransferPage /> },
+      { path: '/outlets', element: <OutletsPage /> },
+      { path: '/register', element: <RegisterSessionPage /> },
+      { path: '/ecommerce', element: <OnlineOrdersPage /> },
       { path: '/customers', element: <CustomersPage /> },
       { path: '/customers/:id/ledger', element: <CustomerLedgerPage /> },
       { path: '/suppliers', element: <SuppliersPage /> },
@@ -100,11 +116,16 @@ export const router = createBrowserRouter([
       { path: '/ai-insights', element: <AIInsightsPage /> },
       { path: '/settings', element: <SettingsPage /> },
       { path: '/settings/printers', element: <PrinterSettingsPage /> },
+      { path: '/settings/devices', element: <DevicesSettingsPage /> },
       { path: '/settings/backup', element: <DataBackupPage /> },
       { path: '/subscription', element: <SubscriptionPage /> },
       { path: '/platform-admin', element: <PlatformAdminPage /> },
-      { path: '/admin/plan-permits', element: <PlanPermitManagerPage /> },
+      { path: '/admin/plan-permits', element: <PlanPermitManagerPage businesses={[]} /> },
     ],
+  },
+  {
+    path: '/pole-display',
+    element: <PoleDisplayPage />,
   },
 
   {

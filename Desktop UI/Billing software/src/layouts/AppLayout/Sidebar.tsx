@@ -35,6 +35,12 @@ import {
   Shield,
   Database,
   Gift,
+  Landmark,
+  PackageOpen,
+  ArrowLeftRight,
+  Store,
+  Cpu,
+  Globe,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useStore } from '../../store/useStore';
@@ -73,11 +79,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onCloseMobile }) => {
   const coreNav = [
     { name: 'Dashboard',          path: '/dashboard',          icon: LayoutDashboard, show: true },
     { name: 'Billing (POS)',       path: '/billing',            icon: ShoppingBag,     show: can.createBill,     badge: 'F2' },
+    { name: 'Cash Register',      path: '/register',           icon: Landmark,        show: can.createBill || isAdminOrManager },
     { name: 'Invoices',           path: '/invoices',           icon: Receipt,         show: can.viewProducts || can.createBill },
     { name: 'Recurring Invoices', path: '/recurring-invoices', icon: RefreshCw,       show: isAdminOrManager },
     { name: 'Products',           path: '/products',           icon: Package,         show: can.viewProducts },
     { name: 'Product Variants',   path: '/products/variants',  icon: Layers,          show: can.manageProducts },
+    { name: 'Product Bundles',    path: '/products/bundles',   icon: PackageOpen,     show: can.manageProducts || can.viewProducts },
+    { name: 'Batch & Serials',    path: '/products/batches',   icon: ClipboardCheck,  show: can.viewInventory },
     { name: 'Inventory',          path: '/inventory',          icon: Boxes,           show: can.viewInventory },
+    { name: 'Stock Transfers',    path: '/transfers',          icon: ArrowLeftRight,  show: can.manageInventory || isAdminOrManager },
     { name: 'Reorder Alerts',     path: '/reorder',            icon: Zap,             show: can.viewInventory },
     { name: 'Customers',          path: '/customers',          icon: Users,           show: can.manageCustomers },
     { name: 'Suppliers',          path: '/suppliers',          icon: Truck,           show: can.manageSuppliers },
@@ -85,6 +95,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onCloseMobile }) => {
   ].filter((item) => item.show);
 
   const operationsNav = [
+    { name: 'Multi-Outlet',        path: '/outlets',           icon: Store,                 show: isAdminOrManager },
+    { name: 'Online Orders',       path: '/ecommerce',         icon: Globe,                 show: isAdminOrManager || can.createBill },
     { name: 'Purchases',           path: '/purchases',         icon: ShoppingCart,          show: can.managePurchases },
     { name: 'Delivery Challans',   path: '/challans',          icon: Truck,                 show: isAdminOrManager || isSales },
     { name: 'Expenses',            path: '/expenses',          icon: ReceiptIndianRupee,     show: can.manageExpenses },
@@ -109,6 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onCloseMobile }) => {
     ...(api.hasRole('SuperAdmin') ? [{ name: 'Platform Admin',  path: '/platform-admin',    icon: ShieldCheck, badge: 'SaaS', show: true }] : []),
     ...(api.hasRole('SuperAdmin') ? [{ name: 'Plan Permits',    path: '/admin/plan-permits', icon: Gift,       badge: 'Admin', show: true }] : []),
     { name: 'Printer Setup',       path: '/settings/printers', icon: Printer,               show: isAdminOrManager },
+    { name: 'POS Devices & Currency', path: '/settings/devices', icon: Cpu,                 show: isAdminOrManager },
     { name: 'Data Backup',         path: '/settings/backup',   icon: Database,              show: isAdmin },
     { name: 'Settings',            path: '/settings',          icon: Settings,              show: isAdminOrManager },
   ].filter((item) => item.show);

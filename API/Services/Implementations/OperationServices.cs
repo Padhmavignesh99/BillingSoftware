@@ -1,4 +1,4 @@
-﻿using MasterBilling.API.Data;
+using MasterBilling.API.Data;
 using MasterBilling.API.DTOs.Common;
 using MasterBilling.API.DTOs.Requests;
 using MasterBilling.API.DTOs.Responses;
@@ -70,7 +70,77 @@ namespace MasterBilling.API.Services.Implementations
         public async Task<List<StockTransfer>> GetTransfersAsync(int tenantId) => await _context.StockTransfers.Include(t => t.Product).Where(t => t.TenantId == tenantId).OrderByDescending(t => t.TransferDate).ToListAsync();
 
         public async Task<StockTransfer> UpdateTransferStatusAsync(int id, string status)
-        { var t = await _context.StockTransfers.FindAsync(id) ?? throw new KeyNotFoundException("Transfer not found"); t.Status = status; await _context.SaveChangesAsync(); return t; }
+        {
+            var t = await _context.StockTransfers.FindAsync(id) ?? throw new KeyNotFoundException("Transfer not found");
+            var prevStatus = t.Status;
+            t.Status = status;
+
+            // When transitioning to Received from a non-Received state, record branch inventory movements
+            if (status.Equals("Received", StringComparison.OrdinalIgnoreCase) &&
+                !prevStatus.Equals("Received", StringComparison.OrdinalIgnoreCase))
+            {
+                var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == t.ProductId && p.TenantId == t.TenantId);
+
+                var fromInv = await _context.Inventories.FirstOrDefaultAsync(i =>
+                    i.ProductId == t.ProductId && i.TenantId == t.TenantId && i.BranchId == t.FromBranchId);
+                if (fromInv != null)
+                {
+                    fromInv.Quantity = Math.Max(0, fromInv.Quantity - t.Quantity);
+                }
+
+                var toInv = await _context.Inventories.FirstOrDefaultAsync(i =>
+                    i.ProductId == t.ProductId && i.TenantId == t.TenantId && i.BranchId == t.ToBranchId);
+                if (toInv == null)
+                {
+                    toInv = new Models.Entities.Inventory
+                    {
+                        ProductId = t.ProductId,
+                        BranchId = t.ToBranchId,
+                        WarehouseId = t.ToWarehouseId,
+                        Quantity = t.Quantity,
+                        TenantId = t.TenantId
+                    };
+                    _context.Inventories.Add(toInv);
+                }
+                else
+                {
+                    toInv.Quantity += t.Quantity;
+                }
+
+                var currentStock = product?.CurrentStock ?? 0;
+                _context.StockTransactions.Add(new StockTransaction
+                {
+                    ProductId = t.ProductId,
+                    TransactionType = StockTransactionType.Transfer,
+                    Quantity = -t.Quantity,
+                    PreviousStock = currentStock,
+                    NewStock = currentStock,
+                    ReferenceNumber = t.TransferNumber,
+                    ReferenceType = "StockTransferOut",
+                    ReferenceId = t.Id,
+                    BranchId = t.FromBranchId,
+                    Notes = $"Transferred {t.Quantity} to branch #{t.ToBranchId}",
+                    TenantId = t.TenantId
+                });
+                _context.StockTransactions.Add(new StockTransaction
+                {
+                    ProductId = t.ProductId,
+                    TransactionType = StockTransactionType.Transfer,
+                    Quantity = t.Quantity,
+                    PreviousStock = currentStock,
+                    NewStock = currentStock,
+                    ReferenceNumber = t.TransferNumber,
+                    ReferenceType = "StockTransferIn",
+                    ReferenceId = t.Id,
+                    BranchId = t.ToBranchId,
+                    Notes = $"Received {t.Quantity} from branch #{t.FromBranchId}",
+                    TenantId = t.TenantId
+                });
+            }
+
+            await _context.SaveChangesAsync();
+            return t;
+        }
     }
 
     // WarehouseService moved to TenantManagementServices.cs (fully upgraded)

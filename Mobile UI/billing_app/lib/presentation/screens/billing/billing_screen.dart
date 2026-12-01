@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
@@ -315,44 +316,97 @@ class _BillingScreenState extends State<BillingScreen> {
   Widget _buildProductCatalog(ProductProvider pProvider, BillingProvider billing, String sym) {
     return Column(
       children: [
-        // Top Search Bar & Customer Selector
+        // Top Search Bar, Barcode, Held Bills & Customer Selector
         Padding(
           padding: const EdgeInsets.all(12.0),
-          child: Row(
+          child: Column(
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  onChanged: (v) => pProvider.setSearchQuery(v),
-                  decoration: InputDecoration(
-                    hintText: 'Search product by name or barcode...',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              pProvider.setSearchQuery('');
-                            },
-                          )
-                        : null,
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      onChanged: (v) => pProvider.setSearchQuery(v),
+                      onSubmitted: (v) {
+                        final matched = billing.addByBarcode(v, pProvider.products);
+                        if (matched != null) {
+                          _searchCtrl.clear();
+                          pProvider.setSearchQuery('');
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Scanned & added: ${matched.name}')),
+                          );
+                        }
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'Scan barcode or search product...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        suffixIcon: _searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  pProvider.setSearchQuery('');
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.person, size: 18),
+                    label: Text(
+                      billing.customerName.length > 10
+                          ? '${billing.customerName.substring(0, 8)}...'
+                          : billing.customerName,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                    ),
+                    onPressed: _showCustomerSelectionSheet,
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.person, size: 18),
-                label: Text(
-                  billing.customerName.length > 12
-                      ? '${billing.customerName.substring(0, 10)}...'
-                      : billing.customerName,
-                  style: const TextStyle(fontSize: 12),
-                ),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                ),
-                onPressed: _showCustomerSelectionSheet,
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.pause_circle_outline, size: 16),
+                    label: Text('Held (${billing.heldBills.length})'),
+                    onPressed: () => context.go('/held-bills'),
+                  ),
+                  const SizedBox(width: 8),
+                  if (billing.cart.isNotEmpty)
+                    ActionChip(
+                      avatar: const Icon(Icons.pause, size: 16),
+                      label: const Text('Hold Cart'),
+                      onPressed: () async {
+                        final held = await billing.holdCurrentBill();
+                        if (held != null && mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Saved as ${held.billNumber}')),
+                          );
+                        }
+                      },
+                    ),
+                  const Spacer(),
+                  if (billing.pendingOfflineCount > 0)
+                    ActionChip(
+                      backgroundColor: Colors.amber.shade50,
+                      avatar: const Icon(Icons.sync, size: 16, color: Colors.orange),
+                      label: Text('Sync (${billing.pendingOfflineCount})'),
+                      onPressed: () async {
+                        final count = await billing.syncOfflineBills();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Synced $count offline bills')),
+                          );
+                        }
+                      },
+                    ),
+                ],
               ),
             ],
           ),

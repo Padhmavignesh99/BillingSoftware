@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { Fragment, useEffect, useState, useCallback } from 'react';
 import {
   LayoutDashboard, Building2, Globe, ShieldAlert, FileText,
   Receipt, Users, RefreshCw, Download, ChevronRight, ChevronLeft,
@@ -1100,8 +1100,8 @@ const TenantUsersView: React.FC<{ setToast: (t: ToastState) => void }> = ({ setT
           </thead>
           <tbody>
             {filtered.map((tenant, i) => (
-              <>
-                <tr key={tenant.tenantId} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors cursor-pointer"
+              <Fragment key={tenant.tenantId}>
+                <tr className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors cursor-pointer"
                   onClick={() => setExpanded(expanded === tenant.tenantId ? null : tenant.tenantId)}>
                   <td className="py-2.5 px-3 w-6">
                     <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${expanded === tenant.tenantId ? 'rotate-180' : ''}`} />
@@ -1162,7 +1162,7 @@ const TenantUsersView: React.FC<{ setToast: (t: ToastState) => void }> = ({ setT
                     </td>
                   </tr>
                 )}
-              </>
+              </Fragment>
             ))}
             {filtered.length === 0 && (
               <tr><td colSpan={7} className="py-10 text-center text-[11px] text-gray-400">No tenants found.</td></tr>
@@ -1232,8 +1232,8 @@ const TenantProductsView: React.FC<{ setToast: (t: ToastState) => void }> = ({ s
           </thead>
           <tbody>
             {filtered.map((tenant, i) => (
-              <>
-                <tr key={tenant.tenantId} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors cursor-pointer"
+              <Fragment key={tenant.tenantId}>
+                <tr className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors cursor-pointer"
                   onClick={() => setExpanded(expanded === tenant.tenantId ? null : tenant.tenantId)}>
                   <td className="py-2.5 px-3 w-6">
                     <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${expanded === tenant.tenantId ? 'rotate-180' : ''}`} />
@@ -1296,7 +1296,7 @@ const TenantProductsView: React.FC<{ setToast: (t: ToastState) => void }> = ({ s
                     </td>
                   </tr>
                 )}
-              </>
+              </Fragment>
             ))}
             {filtered.length === 0 && (
               <tr><td colSpan={5} className="py-10 text-center text-[11px] text-gray-400">No tenants found.</td></tr>

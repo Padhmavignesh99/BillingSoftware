@@ -209,6 +209,15 @@ namespace MasterBilling.API.Data
         public DbSet<ProductVariant>          ProductVariants          { get; set; }
         public DbSet<ProductVariantAttribute> ProductVariantAttributes { get; set; }
 
+        // ── Zoho POS Feature Entities ─────────────────────────────────────────
+        public DbSet<HeldBill>          HeldBills          { get; set; }
+        public DbSet<CashMovement>      CashMovements      { get; set; }
+        public DbSet<ProductBundle>     ProductBundles     { get; set; }
+        public DbSet<ProductBundleItem> ProductBundleItems { get; set; }
+        public DbSet<ProductBatch>      ProductBatches     { get; set; }
+        public DbSet<OnlineOrder>       OnlineOrders       { get; set; }
+        public DbSet<Currency>          Currencies         { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -412,7 +421,7 @@ namespace MasterBilling.API.Data
                 Id             = 1,
                 FullName       = "Super Admin",
                 Email          = "superadmin@MasterBilling.com",
-                PasswordHash   = BCrypt.Net.BCrypt.HashPassword("SuperAdmin@123"),
+                PasswordHash   = "$2a$11$XL63ciWhM1AF8hFPqZuaY.m.arBLGDfn4KgamdZB6er/OYwbL.ySm",
                 Role           = UserRole.SuperAdmin,
                 TenantId       = null,
                 IsActive       = true,
@@ -599,6 +608,39 @@ namespace MasterBilling.API.Data
             modelBuilder.Entity<ShopInvite>()      .HasQueryFilter(i => !i.IsDeleted && (_tenantId == null || i.TenantId == _tenantId));
             modelBuilder.Entity<UsageAlert>()      .HasQueryFilter(a => !a.IsDeleted && (_tenantId == null || a.TenantId == _tenantId));
             modelBuilder.Entity<Warehouse>()       .HasQueryFilter(w => !w.IsDeleted && (_tenantId == null || w.TenantId == _tenantId));
+
+            // ── Zoho POS Entities Query Filters & Relationships ───────────────────
+            modelBuilder.Entity<HeldBill>()         .HasQueryFilter(h => !h.IsDeleted && (_tenantId == null || h.TenantId == _tenantId));
+            modelBuilder.Entity<CashMovement>()     .HasQueryFilter(m => !m.IsDeleted && (_tenantId == null || m.TenantId == _tenantId));
+            modelBuilder.Entity<ProductBundle>()    .HasQueryFilter(b => !b.IsDeleted && (_tenantId == null || b.TenantId == _tenantId));
+            modelBuilder.Entity<ProductBundleItem>().HasQueryFilter(i => !i.IsDeleted && (_tenantId == null || i.TenantId == _tenantId));
+            modelBuilder.Entity<ProductBatch>()     .HasQueryFilter(b => !b.IsDeleted && (_tenantId == null || b.TenantId == _tenantId));
+            modelBuilder.Entity<OnlineOrder>()      .HasQueryFilter(o => !o.IsDeleted && (_tenantId == null || o.TenantId == _tenantId));
+            modelBuilder.Entity<Currency>()         .HasQueryFilter(c => !c.IsDeleted && (_tenantId == null || c.TenantId == _tenantId));
+
+            modelBuilder.Entity<ProductBundleItem>()
+                .HasOne(i => i.ProductBundle)
+                .WithMany(b => b.Items)
+                .HasForeignKey(i => i.ProductBundleId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<ProductBundleItem>()
+                .HasOne(i => i.Product)
+                .WithMany()
+                .HasForeignKey(i => i.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<ProductBatch>()
+                .HasOne(b => b.Product)
+                .WithMany()
+                .HasForeignKey(b => b.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<Invoice>()
+                .HasIndex(i => new { i.TenantId, i.ClientTransactionId });
+
+            modelBuilder.Entity<Currency>()
+                .HasIndex(c => new { c.TenantId, c.Code });
 
         }
 

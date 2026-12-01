@@ -100,6 +100,18 @@ class AppDrawer extends StatelessWidget {
                   ),
                   _drawerItem(
                     context,
+                    icon: Icons.pause_circle_outline,
+                    title: 'Held Bills',
+                    route: '/held-bills',
+                  ),
+                  _drawerItem(
+                    context,
+                    icon: Icons.account_balance_outlined,
+                    title: 'Cash Register & Z-Report',
+                    route: '/register',
+                  ),
+                  _drawerItem(
+                    context,
                     icon: Icons.receipt_long_outlined,
                     title: 'Invoices',
                     route: '/invoices',
@@ -112,9 +124,21 @@ class AppDrawer extends StatelessWidget {
                   ),
                   _drawerItem(
                     context,
+                    icon: Icons.inventory_outlined,
+                    title: 'Product Bundles',
+                    route: '/bundles',
+                  ),
+                  _drawerItem(
+                    context,
                     icon: Icons.inventory_2_outlined,
                     title: 'Inventory & Stock',
                     route: '/inventory',
+                  ),
+                  _drawerItem(
+                    context,
+                    icon: Icons.swap_horiz_outlined,
+                    title: 'Stock Transfers',
+                    route: '/transfers',
                   ),
                   const Divider(height: 16),
                   _drawerSectionHeader('PARTNERS & ACCOUNTS'),

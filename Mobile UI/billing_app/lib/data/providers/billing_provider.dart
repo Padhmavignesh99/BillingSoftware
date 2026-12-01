@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/customer_model.dart';
 import '../models/invoice_model.dart';
 import '../models/product_model.dart';
@@ -36,12 +38,79 @@ class CartItem {
       totalPrice: totalPrice,
     );
   }
+
+  Map<String, dynamic> toHeldJson() => {
+        'product': product.toJson(),
+        'quantity': quantity,
+        'unitPrice': unitPrice,
+        'discount': discount,
+        'taxPercent': taxPercent,
+      };
+
+  factory CartItem.fromHeldJson(Map<String, dynamic> json) => CartItem(
+        product: ProductResponse.fromJson(json['product'] as Map<String, dynamic>),
+        quantity: ((json['quantity'] ?? 1) as num).toDouble(),
+        unitPrice: ((json['unitPrice'] ?? 0) as num).toDouble(),
+        discount: ((json['discount'] ?? 0) as num).toDouble(),
+        taxPercent: ((json['taxPercent'] ?? 0) as num).toDouble(),
+      );
+}
+
+class HeldBillModel {
+  final String id;
+  final String billNumber;
+  final String customerName;
+  final String customerPhone;
+  final List<CartItem> items;
+  final double grandTotal;
+  final String heldAt;
+  final String? note;
+
+  HeldBillModel({
+    required this.id,
+    required this.billNumber,
+    required this.customerName,
+    required this.customerPhone,
+    required this.items,
+    required this.grandTotal,
+    required this.heldAt,
+    this.note,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'billNumber': billNumber,
+        'customerName': customerName,
+        'customerPhone': customerPhone,
+        'items': items.map((e) => e.toHeldJson()).toList(),
+        'grandTotal': grandTotal,
+        'heldAt': heldAt,
+        'note': note,
+      };
+
+  factory HeldBillModel.fromJson(Map<String, dynamic> json) => HeldBillModel(
+        id: (json['id'] ?? '').toString(),
+        billNumber: json['billNumber'] ?? '',
+        customerName: json['customerName'] ?? 'Walk-in Customer',
+        customerPhone: json['customerPhone'] ?? '',
+        items: ((json['items'] ?? []) as List<dynamic>)
+            .map((e) => CartItem.fromHeldJson(e as Map<String, dynamic>))
+            .toList(),
+        grandTotal: ((json['grandTotal'] ?? 0) as num).toDouble(),
+        heldAt: json['heldAt'] ?? '',
+        note: json['note'],
+      );
 }
 
 class BillingProvider with ChangeNotifier {
   final ApiService _api = ApiService();
+  static const String _heldKey = 'pos_held_bills_v1';
+  static const String _offlineQueueKey = 'pos_offline_queue_v1';
 
   final List<CartItem> _cart = [];
+  final List<HeldBillModel> _heldBills = [];
+  int _pendingOfflineCount = 0;
+
   CustomerResponse? _selectedCustomer;
   String _customerName = 'Walk-in Customer';
   String _customerPhone = '';
@@ -51,7 +120,13 @@ class BillingProvider with ChangeNotifier {
   bool _isProcessing = false;
   String? _lastInvoiceNumber;
 
+  BillingProvider() {
+    _loadLocalState();
+  }
+
   List<CartItem> get cart => List.unmodifiable(_cart);
+  List<HeldBillModel> get heldBills => List.unmodifiable(_heldBills);
+  int get pendingOfflineCount => _pendingOfflineCount;
   CustomerResponse? get selectedCustomer => _selectedCustomer;
   String get customerName => _customerName;
   String get customerPhone => _customerPhone;
@@ -69,17 +144,107 @@ class BillingProvider with ChangeNotifier {
   double get totalTax => _cart.fold(0.0, (sum, item) => sum + item.taxAmount);
   double get totalAmount => (subTotal - totalDiscount + totalTax).clamp(0.0, double.infinity);
 
-  void addToCart(ProductResponse product) {
+  Future<void> _loadLocalState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final heldRaw = prefs.getString(_heldKey);
+    if (heldRaw != null) {
+      try {
+        final decoded = jsonDecode(heldRaw) as List<dynamic>;
+        _heldBills
+          ..clear()
+          ..addAll(decoded.map((e) => HeldBillModel.fromJson(e as Map<String, dynamic>)));
+      } catch (_) {}
+    }
+    final queueRaw = prefs.getString(_offlineQueueKey);
+    if (queueRaw != null) {
+      try {
+        final decoded = jsonDecode(queueRaw) as List<dynamic>;
+        _pendingOfflineCount = decoded.length;
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  Future<void> _saveHeldBills() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_heldKey, jsonEncode(_heldBills.map((e) => e.toJson()).toList()));
+  }
+
+  void addToCart(ProductResponse product, {double qty = 1, double? customPrice}) {
     final existingIndex = _cart.indexWhere((item) => item.product.id == product.id);
     if (existingIndex >= 0) {
-      _cart[existingIndex].quantity += 1;
+      _cart[existingIndex].quantity += qty;
+      if (customPrice != null) _cart[existingIndex].unitPrice = customPrice;
     } else {
       _cart.add(CartItem(
         product: product,
-        quantity: 1,
-        unitPrice: product.sellingPrice,
+        quantity: qty,
+        unitPrice: customPrice ?? product.sellingPrice,
       ));
     }
+    notifyListeners();
+  }
+
+  ProductResponse? addByBarcode(String code, List<ProductResponse> catalog) {
+    final normalized = code.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final p in catalog) {
+      if ((p.barcode?.toLowerCase() == normalized) || (p.sku?.toLowerCase() == normalized)) {
+        addToCart(p);
+        return p;
+      }
+    }
+    return null;
+  }
+
+  Future<HeldBillModel?> holdCurrentBill({String? note}) async {
+    if (_cart.isEmpty) return null;
+    final held = HeldBillModel(
+      id: 'held-${DateTime.now().millisecondsSinceEpoch}',
+      billNumber: 'HOLD-${_heldBills.length + 1}',
+      customerName: _customerName,
+      customerPhone: _customerPhone,
+      items: List<CartItem>.from(_cart),
+      grandTotal: totalAmount,
+      heldAt: TimeOfDay.now().format(_DummyContextPlaceholder()),
+      note: note,
+    );
+    _heldBills.insert(0, held);
+    await _saveHeldBills();
+    try {
+      await _api.post('/held-bills', data: {
+        'billNumber': held.billNumber,
+        'customerId': _selectedCustomer?.id,
+        'customerName': held.customerName,
+        'customerPhone': held.customerPhone,
+        'itemsJson': jsonEncode(_cart.map((e) => e.toHeldJson()).toList()),
+        'subtotal': subTotal,
+        'discountAmount': totalDiscount,
+        'taxAmount': totalTax,
+        'grandTotal': totalAmount,
+        'note': note,
+      });
+    } catch (_) {}
+    clearCart();
+    return held;
+  }
+
+  Future<void> resumeHeldBill(String heldId) async {
+    final idx = _heldBills.indexWhere((b) => b.id == heldId);
+    if (idx < 0) return;
+    final bill = _heldBills.removeAt(idx);
+    _cart
+      ..clear()
+      ..addAll(bill.items);
+    _customerName = bill.customerName;
+    _customerPhone = bill.customerPhone;
+    await _saveHeldBills();
+    notifyListeners();
+  }
+
+  Future<void> deleteHeldBill(String heldId) async {
+    _heldBills.removeWhere((b) => b.id == heldId);
+    await _saveHeldBills();
     notifyListeners();
   }
 
@@ -148,19 +313,20 @@ class BillingProvider with ChangeNotifier {
     _isProcessing = true;
     notifyListeners();
 
-    try {
-      final items = _cart.map((c) => c.toInvoiceItem()).toList();
-      final billRequest = POSBillRequest(
-        customerId: _selectedCustomer?.id,
-        customerName: _customerName,
-        customerPhone: _customerPhone,
-        items: items,
-        discountAmount: totalDiscount,
-        paymentMethod: _paymentMethod,
-        paidAmount: totalAmount,
-        notes: _notes,
-      );
+    final clientTxId = 'mob-${DateTime.now().millisecondsSinceEpoch}';
+    final items = _cart.map((c) => c.toInvoiceItem()).toList();
+    final billRequest = POSBillRequest(
+      customerId: _selectedCustomer?.id,
+      customerName: _customerName,
+      customerPhone: _customerPhone,
+      items: items,
+      discountAmount: totalDiscount,
+      paymentMethod: _paymentMethod,
+      paidAmount: totalAmount,
+      notes: _notes,
+    );
 
+    try {
       final response = await _api.post('/pos/bill', data: billRequest.toJson());
       InvoiceResponse createdInvoice;
 
@@ -177,7 +343,8 @@ class BillingProvider with ChangeNotifier {
       notifyListeners();
       return createdInvoice;
     } catch (e) {
-      // Local fallback for offline mode
+      // Queue for offline sync in SharedPreferences
+      await _queueOfflineSale(clientTxId, billRequest);
       final createdInvoice = _createLocalInvoice();
       _lastInvoiceNumber = createdInvoice.invoiceNumber;
       clearCart();
@@ -187,8 +354,49 @@ class BillingProvider with ChangeNotifier {
     }
   }
 
+  Future<void> _queueOfflineSale(String clientTxId, POSBillRequest req) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_offlineQueueKey);
+    final List<dynamic> queue = raw != null ? (jsonDecode(raw) as List<dynamic>) : [];
+    queue.add({
+      'clientTransactionId': clientTxId,
+      'createdOfflineAt': DateTime.now().toIso8601String(),
+      'invoice': {
+        'customerId': req.customerId,
+        'discountAmount': req.discountAmount,
+        'notes': req.notes,
+        'items': req.items
+            .map((i) => {
+                  'productId': i.productId,
+                  'quantity': i.quantity,
+                  'unitPrice': i.unitPrice,
+                })
+            .toList(),
+      },
+    });
+    await prefs.setString(_offlineQueueKey, jsonEncode(queue));
+    _pendingOfflineCount = queue.length;
+  }
+
+  Future<int> syncOfflineBills() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_offlineQueueKey);
+    if (raw == null) return 0;
+    final List<dynamic> queue = jsonDecode(raw) as List<dynamic>;
+    if (queue.isEmpty) return 0;
+
+    final response = await _api.post('/pos/sync-offline', data: {'transactions': queue});
+    if (response.statusCode == 200) {
+      await prefs.remove(_offlineQueueKey);
+      _pendingOfflineCount = 0;
+      notifyListeners();
+      return queue.length;
+    }
+    return 0;
+  }
+
   InvoiceResponse _createLocalInvoice() {
-    final invNum = 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    final invNum = 'OFF-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
     return InvoiceResponse(
       id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
       customerId: _selectedCustomer?.id,
@@ -219,3 +427,7 @@ class BillingProvider with ChangeNotifier {
   }
 }
 
+class _DummyContextPlaceholder implements BuildContext {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}

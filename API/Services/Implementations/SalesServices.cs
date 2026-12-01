@@ -46,7 +46,12 @@ namespace MasterBilling.API.Services.Implementations
                 DiscountAmount = request.DiscountAmount, RoundOff = request.RoundOff,
                 PaymentMethod = request.PaymentMethod, Notes = request.Notes,
                 TermsAndConditions = request.TermsAndConditions, BranchId = request.BranchId,
-                SalesPersonId = request.SalesPersonId, TenantId = tenantId
+                SalesPersonId = request.SalesPersonId,
+                ClientTransactionId = request.ClientTransactionId,
+                CurrencyCode = request.CurrencyCode ?? "INR",
+                ExchangeRate = request.ExchangeRate ?? 1.0m,
+                CashRegisterId = request.CashRegisterId,
+                TenantId = tenantId
             };
 
             decimal subTotal = 0, taxTotal = 0;
@@ -147,6 +152,44 @@ namespace MasterBilling.API.Services.Implementations
                     TenantId = tenantId
                 });
             }
+            // Update open CashRegister totals if a register session is active
+            if (request.CashRegisterId.HasValue || request.SalesPersonId.HasValue)
+            {
+                CashRegister? register = null;
+                if (request.CashRegisterId.HasValue)
+                {
+                    register = await _context.CashRegisters.FirstOrDefaultAsync(r =>
+                        r.Id == request.CashRegisterId.Value && r.TenantId == tenantId && r.Status == CashRegisterStatus.Open);
+                }
+                else if (request.SalesPersonId.HasValue)
+                {
+                    register = await _context.CashRegisters.FirstOrDefaultAsync(r =>
+                        r.TenantId == tenantId && r.OpenedByUserId == request.SalesPersonId.Value && r.Status == CashRegisterStatus.Open);
+                }
+
+                if (register != null)
+                {
+                    invoice.CashRegisterId = register.Id;
+                    register.TotalSales += invoice.TotalAmount;
+                    switch (request.PaymentMethod)
+                    {
+                        case PaymentMethod.Cash:
+                            register.TotalCash += invoice.TotalAmount;
+                            break;
+                        case PaymentMethod.UPI:
+                            register.TotalUPI += invoice.TotalAmount;
+                            break;
+                        case PaymentMethod.CreditCard:
+                        case PaymentMethod.DebitCard:
+                            register.TotalCard += invoice.TotalAmount;
+                            break;
+                        default:
+                            register.TotalOther += invoice.TotalAmount;
+                            break;
+                    }
+                }
+            }
+
             await _context.SaveChangesAsync();
             return (await GetInvoiceByIdAsync(invoice.Id, tenantId))!;
         }

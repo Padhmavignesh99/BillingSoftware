@@ -689,7 +689,7 @@ export const DashboardPage: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 text-gray-500">{p.categoryName || '—'}</td>
+                      <td className="px-4 text-gray-500">{p.category || '—'}</td>
                       <td className="px-4 font-bold text-gray-800 font-mono">{inr(p.sellingPrice)}</td>
                       <td className="px-4">
                         <div className="flex items-center gap-1">
